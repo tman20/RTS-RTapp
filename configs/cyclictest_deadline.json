@@ -5,9 +5,16 @@
 	 * 900 µs absolute deadline — tighter than the period so the kernel
 	 * must schedule it before the deadline even if another task is ready.
 	 *
-	 * SCHED_DEADLINE admission control rejects over-committed task sets,
-	 * so keep (runtime/period) * num_CPUs < 1.  With 100/1000 = 10 % and
-	 * 4 CPUs the aggregate utilisation is 40 %, well within bounds.
+	 * SCHED_DEADLINE admission control checks aggregate utilisation:
+	 *   (dl-runtime / dl-period) × instances ≤ (available CPU headroom)
+	 * One instance uses 10 % of one CPU, which the kernel will always
+	 * admit.  Scale "instance" up only after verifying nproc headroom.
+	 *
+	 * NOTE: default_policy must stay SCHED_OTHER so that rt-app's own
+	 * calibration and bookkeeping threads are not placed under
+	 * SCHED_DEADLINE — a calibration busy-loop would exhaust its
+	 * dl-runtime budget instantly and trigger a kernel overrun.
+	 * Only the explicitly tagged cyclictest_dl task uses SCHED_DEADLINE.
 	 *
 	 * Scheduler:  SCHED_DEADLINE
 	 * dl-runtime: 100 µs  (budget per period)
@@ -16,7 +23,7 @@
 	 */
 	"tasks": {
 		"cyclictest_dl": {
-			"instance": 4,
+			"instance": 1,
 			"policy": "SCHED_DEADLINE",
 			"dl-runtime": 100,
 			"dl-deadline": 900,
@@ -33,7 +40,7 @@
 	},
 	"global": {
 		"duration": 30,
-		"default_policy": "SCHED_DEADLINE",
+		"default_policy": "SCHED_OTHER",
 		"calibration": "CPU0",
 		"lock_pages": true,
 		"logdir": "./results/cyclictest_deadline",

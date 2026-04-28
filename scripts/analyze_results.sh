@@ -34,7 +34,9 @@ die()   { echo -e "\033[0;31m[analyze] ERROR:${RESET} $*" >&2; exit 1; }
 # Negative slack = deadline miss.
 parse_rtapp_logs() {
     local dir="$1"
-    local min_slack=999999 max_slack=-999999
+    # Use empty sentinels so min/max are seeded from the first real data point,
+    # avoiding magic numbers that could legitimately appear in the data.
+    local min_slack="" max_slack=""
     local total_samples=0 total_slack=0 total_miss=0
 
     for f in "$dir"/*.log; do
@@ -56,8 +58,13 @@ parse_rtapp_logs() {
 
             total_samples=$(( total_samples + 1 ))
             total_slack=$(( total_slack + slack ))
-            (( slack < min_slack )) && min_slack=$slack
-            (( slack > max_slack )) && max_slack=$slack
+            if [[ -z "$min_slack" ]]; then
+                min_slack=$slack
+                max_slack=$slack
+            else
+                (( slack < min_slack )) && min_slack=$slack
+                (( slack > max_slack )) && max_slack=$slack
+            fi
             (( slack < 0 )) && total_miss=$(( total_miss + 1 ))
         done < "$f"
     done
@@ -147,10 +154,20 @@ parse_dstat_cpu() {
 }
 
 # ── generate report ───────────────────────────────────────────────────────────
+# All three parsers are called in a single directory traversal so every
+# section has identical rows in identical order regardless of filesystem
+# state changes between iterations.
 generate_report() {
     local root="$1"
     local md="${root}/report.md"
     local txt="${root}/report.txt"
+
+    # Collect run dirs once so all sections stay in sync.
+    local -a run_dirs=()
+    for d in "$root"/*/; do
+        [[ -d "$d" ]] || continue
+        run_dirs+=("$d")
+    done
 
     {
     echo "# RT Scheduler Benchmark Report"
@@ -158,82 +175,37 @@ generate_report() {
     echo "Generated: $(date)"
     echo "Host:      $(uname -n)  |  Kernel: $(uname -r)"
     echo ""
-    echo "## rt-app Slack Statistics"
+    echo "## Results"
     echo ""
-    echo "| Scheduler | Program | Samples | Min slack (µs) | Avg slack (µs) | Max slack (µs) | Deadline misses |"
-    echo "|-----------|---------|---------|---------------|---------------|---------------|----------------|"
+    echo "| Scheduler | Program | Samples | MinSlack(µs) | AvgSlack(µs) | MaxSlack(µs) | DL misses | MinLat(µs) | AvgLat(µs) | MaxLat(µs) | CPU avg |"
+    echo "|-----------|---------|---------|-------------|-------------|-------------|-----------|-----------|-----------|-----------|---------|"
     } > "$md"
 
-    local txt_header
-    printf "%-18s %-18s %8s %14s %14s %14s %12s\n" \
-        "Scheduler" "Program" "Samples" "MinSlack(us)" "AvgSlack(us)" "MaxSlack(us)" "DLMisses" > "$txt"
+    printf "%-18s %-18s %8s %13s %13s %13s %10s %11s %11s %11s %18s\n" \
+        "Scheduler" "Program" "Samples" \
+        "MinSlack(us)" "AvgSlack(us)" "MaxSlack(us)" "DLMisses" \
+        "MinLat(us)" "AvgLat(us)" "MaxLat(us)" "CPU(usr+sys)" > "$txt"
 
-    for run_dir in "$root"/*/; do
-        [[ -d "$run_dir" ]] || continue
+    for run_dir in "${run_dirs[@]}"; do
         local name
         name="$(basename "$run_dir")"
         # Expect format: <scheduler>__<program>
         local scheduler="${name%%__*}"
         local program="${name##*__}"
 
-        local rt_fields
+        local rt_fields cyc_fields cpu
         rt_fields="$(parse_rtapp_logs "$run_dir")"
-        IFS='|' read -r samples min_s max_s avg_s misses <<< "$rt_fields"
-
-        echo "| \`${scheduler}\` | ${program} | ${samples} | ${min_s} | ${avg_s} | ${max_s} | ${misses} |" >> "$md"
-        printf "%-18s %-18s %8s %14s %14s %14s %12s\n" \
-            "$scheduler" "$program" "$samples" "$min_s" "$avg_s" "$max_s" "$misses" >> "$txt"
-    done
-
-    {
-    echo ""
-    echo "## cyclictest Wakeup Latency (µs)"
-    echo ""
-    echo "| Scheduler | Program | Min lat (µs) | Avg lat (µs) | Max lat (µs) |"
-    echo "|-----------|---------|-------------|-------------|-------------|"
-    } >> "$md"
-
-    printf "\n%-18s %-18s %12s %12s %12s\n" \
-        "Scheduler" "Program" "MinLat(us)" "AvgLat(us)" "MaxLat(us)" >> "$txt"
-
-    for run_dir in "$root"/*/; do
-        [[ -d "$run_dir" ]] || continue
-        local name
-        name="$(basename "$run_dir")"
-        local scheduler="${name%%__*}"
-        local program="${name##*__}"
-
-        local cyc_fields
         cyc_fields="$(parse_cyclictest "$run_dir")"
-        IFS='|' read -r cmin cavg cmax <<< "$cyc_fields"
-
-        echo "| \`${scheduler}\` | ${program} | ${cmin} | ${cavg} | ${cmax} |" >> "$md"
-        printf "%-18s %-18s %12s %12s %12s\n" \
-            "$scheduler" "$program" "$cmin" "$cavg" "$cmax" >> "$txt"
-    done
-
-    {
-    echo ""
-    echo "## CPU Utilisation (dstat average)"
-    echo ""
-    echo "| Scheduler | Program | CPU (usr+sys avg) |"
-    echo "|-----------|---------|-------------------|"
-    } >> "$md"
-
-    printf "\n%-18s %-18s %20s\n" "Scheduler" "Program" "CPU(usr+sys avg)" >> "$txt"
-
-    for run_dir in "$root"/*/; do
-        [[ -d "$run_dir" ]] || continue
-        local name
-        name="$(basename "$run_dir")"
-        local scheduler="${name%%__*}"
-        local program="${name##*__}"
-
-        local cpu
         cpu="$(parse_dstat_cpu "$run_dir")"
 
-        echo "| \`${scheduler}\` | ${program} | ${cpu} |" >> "$md"
-        printf "%-18s %-18s %20s\n" "$scheduler" "$program" "$cpu" >> "$txt"
+        IFS='|' read -r samples min_s max_s avg_s misses <<< "$rt_fields"
+        IFS='|' read -r cmin cavg cmax <<< "$cyc_fields"
+
+        echo "| \`${scheduler}\` | ${program} | ${samples} | ${min_s} | ${avg_s} | ${max_s} | ${misses} | ${cmin} | ${cavg} | ${cmax} | ${cpu} |" >> "$md"
+        printf "%-18s %-18s %8s %13s %13s %13s %10s %11s %11s %11s %18s\n" \
+            "$scheduler" "$program" "$samples" \
+            "$min_s" "$avg_s" "$max_s" "$misses" \
+            "$cmin" "$cavg" "$cmax" "$cpu" >> "$txt"
     done
 
     echo "" >> "$md"

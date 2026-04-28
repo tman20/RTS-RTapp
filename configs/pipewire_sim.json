@@ -54,7 +54,7 @@
 		"default_policy": "SCHED_OTHER",
 		"calibration": "CPU0",
 		"lock_pages": true,
-		"logdir": "./results/pipewire_fifo",
+		"logdir": "./results/pipewire_sim",
 		"log_basename": "pipewire_sim"
 	}
 }

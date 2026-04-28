@@ -108,12 +108,14 @@ cmd_start() {
         local threads
         threads=$(ncpus)
         # -p 80: SCHED_FIFO prio 80; -i 1000: 1 ms interval; -D: duration
+        # -n: use clock_nanosleep (avoids gettimeofday drift on tickless kernels)
         # --histogram=1000: build latency histogram up to 1000 µs
-        # -n: use clock_nanosleep; --quiet: suppress per-iteration output
+        # --quiet: suppress per-iteration output
         cyclictest \
             -p 80 \
             -t "$threads" \
             -i 1000 \
+            -n \
             -D "${duration}" \
             --histogram=1000 \
             --histfile="$hist_file" \
@@ -169,7 +171,6 @@ cmd_stop() {
     while IFS=: read -r label pid; do
         if kill -0 "$pid" 2>/dev/null; then
             kill "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
             ok "Stopped $label (PID $pid)"
         else
             debug "$label (PID $pid) already exited"
@@ -177,6 +178,11 @@ cmd_stop() {
     done < "$pf"
 
     rm -f "$pf"
+
+    # Give collectors a moment to flush their output before snapshotting.
+    # We cannot use wait(1) here because those PIDs are children of a
+    # different shell invocation (the 'start' call), not of this one.
+    sleep 1
 
     # schedstat after
     cmd_snapshot "$run_dir" "after"
@@ -190,10 +196,9 @@ cmd_rtapp_summary() {
     local basename="${2:-}"
 
     # rt-app produces files like <basename>-<taskname>-<pid>.log
-    local pattern="${logdir}/${basename}*.log"
     local found=0
 
-    for f in $pattern; do
+    for f in "$logdir"/${basename}*.log; do
         [[ -f "$f" ]] || continue
         found=1
         echo ""

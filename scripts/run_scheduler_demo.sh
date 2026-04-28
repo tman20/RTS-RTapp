@@ -171,9 +171,10 @@ check_requirements() {
         warn "Build it: cd ${REPO_ROOT}/schedtool/schedtool-dl-master && make"
     fi
 
-    command -v dstat      &>/dev/null && ok "dstat: $(command -v dstat)"      || warn "dstat not found — install dstat/pcp-system-tools"
+    command -v dstat      &>/dev/null && ok "dstat: $(command -v dstat)"           || warn "dstat not found — install dstat/pcp-system-tools"
     command -v cyclictest &>/dev/null && ok "cyclictest: $(command -v cyclictest)" || warn "cyclictest not found — latency histogram skipped"
-    command -v stress-ng  &>/dev/null && ok "stress-ng: $(command -v stress-ng)"  || warn "stress-ng not found"
+    command -v stress-ng  &>/dev/null && ok "stress-ng: $(command -v stress-ng)"   || warn "stress-ng not found"
+    command -v timeout    &>/dev/null && ok "timeout: $(command -v timeout)"        || die "timeout(1) not found — install GNU coreutils"
 
     if [[ -d /sys/kernel/sched_ext ]]; then
         ok "sched_ext: /sys/kernel/sched_ext present"
@@ -392,21 +393,6 @@ run_test() {
     fi
 
     ok "Test complete: ${scheduler}/${program} → $run_dir"
-}
-
-# ── background stress-ng fixture (run alongside rt-app) ───────────────────────
-run_stress_fixture() {
-    local run_dir="$1"
-    if (( ! BACKGROUND_STRESS )); then return; fi
-    if ! command -v stress-ng &>/dev/null; then
-        warn "stress-ng not found, skipping background stress"
-        return
-    fi
-    info "Launching stress-ng background (SCHED_BATCH, $(nproc) CPUs)"
-    run stress-ng --cpu "$(nproc)" --timeout "${DURATION}s" \
-        --sched batch --metrics-brief \
-        > "${run_dir}/stress_ng_extra.log" 2>&1 &
-    STRESS_PID=$!
 }
 
 # ── print environment ─────────────────────────────────────────────────────────
