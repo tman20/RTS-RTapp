@@ -214,14 +214,16 @@ program_configs() {
     esac
 }
 
-# ── adjust rt-app JSON log dir at runtime ────────────────────────────────────
-# rt-app's logdir is baked into the JSON; we symlink or rewrite it on the fly.
+# ── adjust rt-app JSON log dir and duration at runtime ───────────────────────
+# rt-app's logdir and duration are baked into the JSON; patch them on the fly
+# so that the -d flag from the command line actually takes effect.
 prepare_json() {
-    local json_src="$1" run_dir="$2"
+    local json_src="$1" run_dir="$2" duration="$3"
     local json_tmp="${run_dir}/rtapp_config.json"
 
-    # Replace logdir value with the actual run directory
-    sed "s|\"logdir\":[[:space:]]*\"[^\"]*\"|\"logdir\": \"${run_dir}\"|g" \
+    sed \
+        -e "s|\"logdir\":[[:space:]]*\"[^\"]*\"|\"logdir\": \"${run_dir}\"|g" \
+        -e "s|\"duration\":[[:space:]]*[0-9][0-9]*|\"duration\": ${duration}|g" \
         "$json_src" > "$json_tmp"
 
     echo "$json_tmp"
@@ -330,7 +332,7 @@ run_test() {
         warn "Config not found: $json_src — skipping"
     else
         local json_tmp
-        (( DRY_RUN )) && json_tmp="$json_src" || json_tmp="$(prepare_json "$json_src" "$run_dir")"
+        (( DRY_RUN )) && json_tmp="$json_src" || json_tmp="$(prepare_json "$json_src" "$run_dir" "$DURATION")"
 
         info "Running rt-app simulation: $(basename "$json_src")"
         debug "  JSON: $json_tmp"
@@ -349,7 +351,11 @@ run_test() {
             esac
         fi
 
-        run "${schedtool_prefix[@]}" "$RTAPP_BIN" "$json_tmp" \
+        # timeout(1) enforces the wall-clock limit; rt-app's own "duration"
+        # field (patched above) is the primary mechanism, but timeout is a
+        # safety net in case the sed substitution missed or rt-app hangs.
+        run timeout "$((DURATION + 5))" \
+            "${schedtool_prefix[@]}" "$RTAPP_BIN" "$json_tmp" \
             > "${run_dir}/rtapp.log" 2>&1 &
         RTAPP_PID=$!
 
