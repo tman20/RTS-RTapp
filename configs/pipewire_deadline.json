@@ -1,0 +1,56 @@
+{
+	/*
+	 * PipeWire audio-server simulation using SCHED_DEADLINE for the
+	 * real-time data-loop.  The 5333 µs audio period maps directly to
+	 * an EDF deadline, giving the kernel explicit knowledge of the
+	 * audio callback's timing contract.
+	 *
+	 * dl-runtime:  1500 µs  — maximum CPU time the data-loop may use
+	 *                          per period (graph dispatch + client wake)
+	 * dl-deadline: 5000 µs  — must complete before next period starts
+	 * dl-period:   5333 µs  — 256 samples @ 48 kHz
+	 *
+	 * The pw-client remains SCHED_FIFO 60 — it inherits its deadline
+	 * context indirectly through the resume/suspend handoff.
+	 * pw-monitor stays SCHED_OTHER to avoid wasting deadline budget.
+	 */
+	"tasks": {
+		"pw-data-loop-dl": {
+			"policy": "SCHED_DEADLINE",
+			"dl-runtime": 1500,
+			"dl-deadline": 5000,
+			"dl-period": 5333,
+			"loop": -1,
+			"phases": {
+				"process": {
+					"loop": 1,
+					"run": 800,
+					"resume": "pw-client-dl",
+					"timer": { "ref": "pw_dl_tick", "period": 5333 }
+				}
+			}
+		},
+		"pw-client-dl": {
+			"policy": "SCHED_FIFO",
+			"priority": 60,
+			"loop": -1,
+			"suspend": "pw-client-dl",
+			"run": 500,
+			"resume": "pw-data-loop-dl"
+		},
+		"pw-monitor-dl": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"run": 200,
+			"sleep": 50000
+		}
+	},
+	"global": {
+		"duration": 30,
+		"default_policy": "SCHED_OTHER",
+		"calibration": "CPU0",
+		"lock_pages": true,
+		"logdir": "./results/pipewire_deadline",
+		"log_basename": "pipewire_deadline"
+	}
+}

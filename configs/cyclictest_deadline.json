@@ -1,0 +1,42 @@
+{
+	/*
+	 * Cyclictest simulation under SCHED_DEADLINE (EDF).
+	 * Each task declares a 1 ms period with 100 µs runtime budget and a
+	 * 900 µs absolute deadline — tighter than the period so the kernel
+	 * must schedule it before the deadline even if another task is ready.
+	 *
+	 * SCHED_DEADLINE admission control rejects over-committed task sets,
+	 * so keep (runtime/period) * num_CPUs < 1.  With 100/1000 = 10 % and
+	 * 4 CPUs the aggregate utilisation is 40 %, well within bounds.
+	 *
+	 * Scheduler:  SCHED_DEADLINE
+	 * dl-runtime: 100 µs  (budget per period)
+	 * dl-deadline: 900 µs (relative deadline from period start)
+	 * dl-period:  1000 µs
+	 */
+	"tasks": {
+		"cyclictest_dl": {
+			"instance": 4,
+			"policy": "SCHED_DEADLINE",
+			"dl-runtime": 100,
+			"dl-deadline": 900,
+			"dl-period": 1000,
+			"loop": -1,
+			"phases": {
+				"measure": {
+					"loop": 1,
+					"run": 50,
+					"timer": { "ref": "dl_tick", "period": 1000 }
+				}
+			}
+		}
+	},
+	"global": {
+		"duration": 30,
+		"default_policy": "SCHED_DEADLINE",
+		"calibration": "CPU0",
+		"lock_pages": true,
+		"logdir": "./results/cyclictest_deadline",
+		"log_basename": "cyclictest_deadline"
+	}
+}

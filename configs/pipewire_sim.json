@@ -1,0 +1,60 @@
+{
+	/*
+	 * Simulates the PipeWire audio-server threading model.
+	 *
+	 * Thread roles:
+	 *   pw-data-loop  SCHED_FIFO 89 — driven by a hardware timer every
+	 *                 5333 µs (256 samples @ 48 kHz).  Orchestrates the
+	 *                 audio graph and wakes client threads.
+	 *   pw-client     SCHED_FIFO 60 — represents one real-time client
+	 *                 (e.g. a PulseAudio bridge or JACK client).  Suspended
+	 *                 until data-loop signals it.
+	 *   pw-monitor    SCHED_OTHER   — device-event poller; tolerant of
+	 *                 preemption, runs infrequently.
+	 *
+	 * Interaction sequence each cycle:
+	 *   hw timer → pw-data-loop (800 µs graph dispatch)
+	 *            → resume pw-client
+	 *            → pw-client processes 500 µs then resumes pw-data-loop
+	 *            → pw-data-loop finishes, sleeps until next hw tick
+	 *
+	 * Total cycle budget: 800 + 500 = 1300 µs out of 5333 µs (~24 % load).
+	 */
+	"tasks": {
+		"pw-data-loop": {
+			"policy": "SCHED_FIFO",
+			"priority": 89,
+			"loop": -1,
+			"phases": {
+				"process": {
+					"loop": 1,
+					"run": 800,
+					"resume": "pw-client",
+					"timer": { "ref": "pw_hw_tick", "period": 5333 }
+				}
+			}
+		},
+		"pw-client": {
+			"policy": "SCHED_FIFO",
+			"priority": 60,
+			"loop": -1,
+			"suspend": "pw-client",
+			"run": 500,
+			"resume": "pw-data-loop"
+		},
+		"pw-monitor": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"run": 200,
+			"sleep": 50000
+		}
+	},
+	"global": {
+		"duration": 30,
+		"default_policy": "SCHED_OTHER",
+		"calibration": "CPU0",
+		"lock_pages": true,
+		"logdir": "./results/pipewire_fifo",
+		"log_basename": "pipewire_sim"
+	}
+}

@@ -1,0 +1,35 @@
+{
+	/*
+	 * Background CPU-stress companion for RT scheduler tests.
+	 *
+	 * Creates four SCHED_BATCH threads that each run for 100 ms then
+	 * yield for 1 ms, keeping CPUs near saturation without holding the
+	 * runqueue lock continuously.  SCHED_BATCH prevents interactive
+	 * priority boosts so the threads cannot accidentally preempt RT work.
+	 *
+	 * Use this alongside cyclictest_fifo.json, pipewire_sim.json, or
+	 * ffmpeg_fifo.json to stress the scheduler and measure how well RT
+	 * policies isolate real-time tasks from background load.
+	 *
+	 * For heavier stress, run stress-ng in parallel:
+	 *   stress-ng --cpu $(nproc) --timeout 30s --metrics-brief \
+	 *             --sched batch
+	 */
+	"tasks": {
+		"bg-cpu": {
+			"instance": 4,
+			"policy": "SCHED_BATCH",
+			"loop": -1,
+			"run": 100000,
+			"sleep": 1000
+		}
+	},
+	"global": {
+		"duration": 30,
+		"default_policy": "SCHED_BATCH",
+		"calibration": "CPU0",
+		"lock_pages": false,
+		"logdir": "./results/stress_bg",
+		"log_basename": "stress_bg"
+	}
+}

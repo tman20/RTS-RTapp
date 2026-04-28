@@ -1,0 +1,66 @@
+{
+	/*
+	 * Simulates FFmpeg's software video-transcoding pipeline under
+	 * default SCHED_OTHER scheduling, modelling a 1080p → H.264 job
+	 * at 30 fps (33 333 µs per frame).
+	 *
+	 * Pipeline stages (all SCHED_OTHER, driven by ff-demux's timer):
+	 *
+	 *   ff-demux    500 µs  reads and parses one packet, kicks decoder
+	 *   ff-decoder 5000 µs  software decode (H.264/HEVC → raw YUV420)
+	 *   ff-filter  2000 µs  scale + deinterlace (libavfilter graph)
+	 *   ff-encoder 15000 µs x264 encode (slowest stage — limits fps)
+	 *   ff-mux     1000 µs  writes NAL units to output container
+	 *
+	 * Total per-frame work: ~23 500 µs (~70 % of the 33 333 µs frame
+	 * budget), leaving headroom for OS overhead and I/O waits.
+	 *
+	 * Compare this config against ffmpeg_fifo.json to see the effect of
+	 * promoting encoder/filter threads to RT scheduling classes.
+	 */
+	"tasks": {
+		"ff-demux": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"run": 500,
+			"resume": "ff-decoder",
+			"timer": { "ref": "frame_tick", "period": 33333 }
+		},
+		"ff-decoder": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"suspend": "ff-decoder",
+			"run": 5000,
+			"resume": "ff-filter"
+		},
+		"ff-filter": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"suspend": "ff-filter",
+			"run": 2000,
+			"resume": "ff-encoder"
+		},
+		"ff-encoder": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"suspend": "ff-encoder",
+			"run": 15000,
+			"resume": "ff-mux"
+		},
+		"ff-mux": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"suspend": "ff-mux",
+			"run": 1000,
+			"resume": "ff-demux"
+		}
+	},
+	"global": {
+		"duration": 30,
+		"default_policy": "SCHED_OTHER",
+		"calibration": "CPU0",
+		"lock_pages": false,
+		"logdir": "./results/ffmpeg_other",
+		"log_basename": "ffmpeg_sim"
+	}
+}

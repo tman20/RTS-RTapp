@@ -1,0 +1,70 @@
+{
+	/*
+	 * FFmpeg real-time encoding pipeline with mixed RT/non-RT scheduling,
+	 * matching how a broadcast or live-streaming FFmpeg instance is tuned.
+	 *
+	 * Priority hierarchy (higher number = higher FIFO/RR priority):
+	 *
+	 *   ff-mux      SCHED_RR  70 — output MUST drain before next frame
+	 *   ff-encoder  SCHED_FIFO 60 — most compute, must not be preempted
+	 *   ff-filter   SCHED_FIFO 50 — feeds encoder, pre-emptible by mux
+	 *   ff-decoder  SCHED_RR  30 — decoding tolerates minor jitter
+	 *   ff-demux    SCHED_OTHER   — I/O-bound, no RT requirement
+	 *
+	 * The encoder runs SCHED_FIFO (non-timesliced) so x264 CRF passes
+	 * are never interrupted mid-macroblock.  The mux is SCHED_RR at a
+	 * higher priority so a slow encoder does not starve output writes.
+	 *
+	 * Compare wakeup latency and frame-deadline misses against
+	 * ffmpeg_sim.json (SCHED_OTHER baseline).
+	 */
+	"tasks": {
+		"ff-demux-rt": {
+			"policy": "SCHED_OTHER",
+			"loop": -1,
+			"run": 500,
+			"resume": "ff-decoder-rt",
+			"timer": { "ref": "rt_frame_tick", "period": 33333 }
+		},
+		"ff-decoder-rt": {
+			"policy": "SCHED_RR",
+			"priority": 30,
+			"loop": -1,
+			"suspend": "ff-decoder-rt",
+			"run": 5000,
+			"resume": "ff-filter-rt"
+		},
+		"ff-filter-rt": {
+			"policy": "SCHED_FIFO",
+			"priority": 50,
+			"loop": -1,
+			"suspend": "ff-filter-rt",
+			"run": 2000,
+			"resume": "ff-encoder-rt"
+		},
+		"ff-encoder-rt": {
+			"policy": "SCHED_FIFO",
+			"priority": 60,
+			"loop": -1,
+			"suspend": "ff-encoder-rt",
+			"run": 15000,
+			"resume": "ff-mux-rt"
+		},
+		"ff-mux-rt": {
+			"policy": "SCHED_RR",
+			"priority": 70,
+			"loop": -1,
+			"suspend": "ff-mux-rt",
+			"run": 1000,
+			"resume": "ff-demux-rt"
+		}
+	},
+	"global": {
+		"duration": 30,
+		"default_policy": "SCHED_OTHER",
+		"calibration": "CPU0",
+		"lock_pages": true,
+		"logdir": "./results/ffmpeg_fifo",
+		"log_basename": "ffmpeg_fifo"
+	}
+}

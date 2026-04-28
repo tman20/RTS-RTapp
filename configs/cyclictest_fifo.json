@@ -1,0 +1,37 @@
+{
+	/*
+	 * Simulates cyclictest: one high-priority SCHED_FIFO thread per CPU
+	 * waking every 1 ms, doing 50 µs of work, then waiting for the next
+	 * timer tick.  The goal is bounded wakeup latency — the defining
+	 * metric for any hard-RT scheduler test.
+	 *
+	 * Scheduler:  SCHED_FIFO, priority 80
+	 * Period:     1000 µs  (1 ms)
+	 * Runtime:    50 µs    (5 % utilisation per instance)
+	 *
+	 * Run alongside stress_background.json to observe preemption behaviour.
+	 */
+	"tasks": {
+		"cyclictest": {
+			"instance": 4,
+			"policy": "SCHED_FIFO",
+			"priority": 80,
+			"loop": -1,
+			"phases": {
+				"measure": {
+					"loop": 1,
+					"run": 50,
+					"timer": { "ref": "cyc_tick", "period": 1000 }
+				}
+			}
+		}
+	},
+	"global": {
+		"duration": 30,
+		"default_policy": "SCHED_FIFO",
+		"calibration": "CPU0",
+		"lock_pages": true,
+		"logdir": "./results/cyclictest_fifo",
+		"log_basename": "cyclictest_fifo"
+	}
+}
